@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 from model_explorer import graph_builder as gb
 
@@ -23,12 +23,14 @@ from ..executorch_flatbuffer import (
 from .delegate import DelegateBuildContext, DelegateGraphBuilder
 from .instruction import (
     MetadataContext,
+    get_allocation_key,
     get_filtered_instruction_evalues_and_indices,
     get_incoming_edges,
     get_input_metadata,
     get_instruction_attributes,
     get_instruction_evalue_indices,
     get_output_metadata,
+    resolve_aliased_inputs,
 )
 from .metadata import metadata_for_evalue
 from .util import (
@@ -114,19 +116,26 @@ class PteGraphBuilder:
     ) -> gb.Graph:
         metadata_cache: Dict[int, List[gb.KeyValue]] = {}
         tensor_producers: Dict[int, str] = {}
+        allocations: Dict[Tuple[int, int, int], int] = {}
+        aliases: Dict[int, int] = {}
 
         nodes: List[gb.GraphNode] = []
 
         nodes.append(
             self._build_graph_input_node(
-                exec_plan, metadata_cache, tensor_producers
+                exec_plan, metadata_cache, tensor_producers, allocations
             )
         )
 
         nodes.extend(self._build_empty_chain_nodes(graph_id, exec_plan.chains))
         nodes.extend(
             self._build_instruction_nodes(
-                graph_id, exec_plan, metadata_cache, tensor_producers
+                graph_id,
+                exec_plan,
+                metadata_cache,
+                tensor_producers,
+                allocations,
+                aliases,
             )
         )
         nodes.append(
@@ -142,6 +151,7 @@ class PteGraphBuilder:
         exec_plan: ExecutionPlanT,
         metadata_cache: Dict[int, List[gb.KeyValue]],
         tensor_producers: Dict[int, str],
+        allocations: Dict[Tuple[int, int, int], int],
     ) -> gb.GraphNode:
         input_indices: list[int] = to_int_list(exec_plan.inputs)
         outputs_metadata = [
@@ -154,6 +164,11 @@ class PteGraphBuilder:
         ]
         for idx in input_indices:
             tensor_producers[idx] = GRAPH_INPUT_ANNOTATION
+            key = get_allocation_key(
+                get_from_optional_listT(exec_plan.values, idx)
+            )
+            if key is not None:
+                allocations[key] = idx
 
         return gb.GraphNode(
             id=GRAPH_INPUT_ANNOTATION,
@@ -168,6 +183,8 @@ class PteGraphBuilder:
         exec_plan: ExecutionPlanT,
         metadata_cache: Dict[int, List[gb.KeyValue]],
         tensor_producers: Dict[int, str],
+        allocations: Dict[Tuple[int, int, int], int],
+        aliases: Dict[int, int],
     ) -> List[gb.GraphNode]:
         nodes: List[gb.GraphNode] = []
         chains: list[ChainT] = exec_plan.chains or []
@@ -202,6 +219,11 @@ class PteGraphBuilder:
                     metadata_cache=metadata_cache,
                     tensor_producers=tensor_producers,
                     outputs_seen=set(),
+                    aliases=aliases,
+                    allocations=allocations,
+                )
+                resolve_aliased_inputs(
+                    instruction, exec_plan.values, metadata_ctx
                 )
                 new_node = gb.GraphNode(
                     id=node_id,
