@@ -239,61 +239,14 @@
               "value": "1"
             }
           ],
-          "incomingEdges": [],
-          "outputsMetadata": [
+          "incomingEdges": [
             {
-              "id": "54",
-              "attrs": [
-                {
-                  "key": "EValue Index",
-                  "value": "54"
-                },
-                {
-                  "key": "scalarType",
-                  "value": "6"
-                },
-                {
-                  "key": "storageOffset",
-                  "value": "0"
-                },
-                {
-                  "key": "sizes",
-                  "value": "[1, 1280]"
-                },
-                {
-                  "key": "dimOrder",
-                  "value": "[0, 1]"
-                },
-                {
-                  "key": "requiresGrad",
-                  "value": "False"
-                },
-                {
-                  "key": "dataBufferIdx",
-                  "value": "0"
-                },
-                {
-                  "key": "allocationInfo",
-                  "value": "AllocationDetailsT"
-                },
-                {
-                  "key": "layout",
-                  "value": "0"
-                },
-                {
-                  "key": "shapeDynamism",
-                  "value": "0"
-                },
-                {
-                  "key": "extraTensorInfo",
-                  "value": "None"
-                },
-                {
-                  "key": "valType",
-                  "value": "5"
-                }
-              ]
-            },
+              "sourceNodeId": "forward_0_0",
+              "sourceNodeOutputId": "53",
+              "targetNodeInputId": "54"
+            }
+          ],
+          "outputsMetadata": [
             {
               "id": "55",
               "attrs": [
@@ -349,6 +302,59 @@
             }
           ],
           "inputsMetadata": [
+            {
+              "id": "54",
+              "attrs": [
+                {
+                  "key": "EValue Index",
+                  "value": "54"
+                },
+                {
+                  "key": "scalarType",
+                  "value": "6"
+                },
+                {
+                  "key": "storageOffset",
+                  "value": "0"
+                },
+                {
+                  "key": "sizes",
+                  "value": "[1, 1280]"
+                },
+                {
+                  "key": "dimOrder",
+                  "value": "[0, 1]"
+                },
+                {
+                  "key": "requiresGrad",
+                  "value": "False"
+                },
+                {
+                  "key": "dataBufferIdx",
+                  "value": "0"
+                },
+                {
+                  "key": "allocationInfo",
+                  "value": "AllocationDetailsT"
+                },
+                {
+                  "key": "layout",
+                  "value": "0"
+                },
+                {
+                  "key": "shapeDynamism",
+                  "value": "0"
+                },
+                {
+                  "key": "extraTensorInfo",
+                  "value": "None"
+                },
+                {
+                  "key": "valType",
+                  "value": "5"
+                }
+              ]
+            },
             {
               "id": "56",
               "attrs": [
@@ -590,5 +596,6 @@
       "tasksData": null,
       "layoutConfigs": null
     }
-  ]
+  ],
+  "graphSorting": "node_count_desc"
 }

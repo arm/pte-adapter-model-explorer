@@ -4,7 +4,7 @@
 # Licensed under the Apache License v2.0
 # See http://www.apache.org/licenses/LICENSE-2.0 for license information.
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Set, Tuple
 
 from model_explorer import graph_builder as gb
@@ -13,6 +13,7 @@ from ..executorch_flatbuffer import (
     EValueT,
     InstructionArguments,
     InstructionT,
+    TensorT,
 )
 from .metadata import metadata_for_evalue
 from .util import (
@@ -30,6 +31,11 @@ class MetadataContext:
     metadata_cache: Dict[int, List[gb.KeyValue]]
     tensor_producers: Dict[int, str]
     outputs_seen: Set[int]
+    # Tensors that have no producing instruction of their own but share memory
+    # with an already produced tensor (e.g. views): evalue index -> source index.
+    aliases: Dict[int, int] = field(default_factory=dict)
+    # Memory allocation key -> index of the latest tensor produced there.
+    allocations: Dict[Tuple[int, int, int], int] = field(default_factory=dict)
 
 
 def get_instruction_attributes(instruction: InstructionT) -> List[gb.KeyValue]:
@@ -46,6 +52,68 @@ def get_instruction_attributes(instruction: InstructionT) -> List[gb.KeyValue]:
         attrs.append(parsed_attr)
 
     return attrs
+
+
+def get_allocation_key(
+    evalue: Optional[EValueT],
+) -> Optional[Tuple[int, int, int]]:
+    """Returns the memory location of a tensor evalue, if it was memory planned."""
+    tensor = getattr(evalue, "val", None)
+    if not isinstance(tensor, TensorT) or tensor.allocationInfo is None:
+        return None
+    info = tensor.allocationInfo
+    return (
+        int(info.memoryId),
+        int(info.memoryOffsetLow),
+        int(info.memoryOffsetHigh),
+    )
+
+
+def register_tensor_producer(
+    evalue: EValueT,
+    evalue_idx: int,
+    node_id: str,
+    metadata_ctx: MetadataContext,
+) -> None:
+    metadata_ctx.tensor_producers[evalue_idx] = node_id
+    key = get_allocation_key(evalue)
+    if key is not None:
+        metadata_ctx.allocations[key] = evalue_idx
+
+
+def resolve_aliased_inputs(
+    instruction: InstructionT,
+    evalues: Optional[List[EValueT]],
+    metadata_ctx: MetadataContext,
+) -> None:
+    """
+    Memory-planned views (e.g. a view_copy rejected by a delegate partitioner)
+    have no instruction producing them: they share memory with their source
+    tensor. Link such inputs of a kernel call to the source tensor so the graph
+    stays connected. Trailing tensor arguments of a kernel call are its outputs
+    and are skipped.
+    """
+    if instruction.instrArgsType != InstructionArguments.KernelCall:
+        return
+    arg_indices = get_instruction_evalue_indices(instruction)
+    end = len(arg_indices)
+    while end > 0 and is_tensor_output_candidate(
+        get_from_optional_listT(evalues, arg_indices[end - 1])
+    ):
+        end -= 1
+    for idx in arg_indices[:end]:
+        evalue = get_from_optional_listT(evalues, idx)
+        if idx in metadata_ctx.tensor_producers or not (
+            is_tensor_output_candidate(evalue)
+        ):
+            continue
+        key = get_allocation_key(evalue)
+        source = metadata_ctx.allocations.get(key) if key else None
+        if source is not None and source != idx:
+            metadata_ctx.aliases[idx] = source
+            metadata_ctx.tensor_producers[idx] = metadata_ctx.tensor_producers[
+                source
+            ]
 
 
 def get_output_metadata(
@@ -66,7 +134,7 @@ def get_output_metadata(
                 evalue, evalue_idx, metadata_ctx.metadata_cache
             )
             output_metadata.append(metadata_item)
-            metadata_ctx.tensor_producers[evalue_idx] = node_id
+            register_tensor_producer(evalue, evalue_idx, node_id, metadata_ctx)
             metadata_ctx.outputs_seen.add(evalue_idx)
 
     return output_metadata
@@ -112,7 +180,9 @@ def get_incoming_edges(
                 incoming_edges.append(
                     gb.IncomingEdge(
                         sourceNodeId=producer,
-                        sourceNodeOutputId=str(evalue_idx),
+                        sourceNodeOutputId=str(
+                            metadata_ctx.aliases.get(evalue_idx, evalue_idx)
+                        ),
                         targetNodeInputId=str(evalue_idx),
                     )
                 )
